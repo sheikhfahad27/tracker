@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Location Share Request</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <main class="container narrow">
+    <section class="card" id="status-card">
+      <h1>Location Share Request</h1>
+      <p id="loading-msg" class="meta">Loading request details...</p>
+
+      <div id="request-view" hidden>
+        <p><strong id="requester-label"></strong> is requesting your current location.</p>
+        <p class="meta">Purpose: <span id="purpose-label"></span></p>
+
+        <div class="notice">
+          <strong>What will be shared:</strong> Your current GPS coordinates (latitude, longitude), approximate accuracy, and timestamp — only once, and only if you tap the button below and approve your browser's location permission prompt.
+        </div>
+
+        <div class="row">
+          <button id="share-btn" class="btn btn-primary" type="button">Allow &amp; Share My Location</button>
+          <button id="decline-btn" class="btn btn-secondary" type="button">Decline</button>
+        </div>
+
+        <p id="feedback" class="meta" style="margin-top: 1rem;"></p>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const token = window.location.pathname.split("/").filter(Boolean).pop();
+    const loadingMsg = document.getElementById("loading-msg");
+    const requestView = document.getElementById("request-view");
+    const requesterLabel = document.getElementById("requester-label");
+    const purposeLabel = document.getElementById("purpose-label");
+    const shareBtn = document.getElementById("share-btn");
+    const declineBtn = document.getElementById("decline-btn");
+    const feedback = document.getElementById("feedback");
+
+    function setBusy(busy) {
+      shareBtn.disabled = busy;
+      declineBtn.disabled = busy;
+    }
+
+    function showFeedback(message, className) {
+      feedback.className = className;
+      feedback.textContent = message;
+    }
+
+    async function loadRequest() {
+      try {
+        const res = await fetch(`/api/requests/${encodeURIComponent(token)}`);
+        const data = await res.json();
+        if (!res.ok) {
+          loadingMsg.className = "error-text";
+          loadingMsg.textContent = data.error || "Invalid or expired link.";
+          return;
+        }
+
+        const req = data.request;
+        loadingMsg.hidden = true;
+        requestView.hidden = false;
+        requesterLabel.textContent = req.requesterName;
+        purposeLabel.textContent = req.purpose;
+
+        if (req.status !== "pending") {
+          setBusy(true);
+          showFeedback(`This request was already ${req.status}.`, "meta");
+        }
+      } catch {
+        loadingMsg.className = "error-text";
+        loadingMsg.textContent = "Unable to load this request.";
+      }
+    }
+
+    shareBtn.addEventListener("click", () => {
+      if (!("geolocation" in navigator)) {
+        showFeedback("Geolocation is not supported by your browser.", "error-text");
+        return;
+      }
+      if (!window.isSecureContext) {
+        showFeedback("Location sharing requires HTTPS (or localhost).", "error-text");
+        return;
+      }
+
+      setBusy(true);
+      showFeedback("Waiting for your browser location permission...", "meta");
+
+      navigator.geolocation.getCurrentPosition(
+        async (position) => {
+          try {
+            const res = await fetch(`/api/share/${encodeURIComponent(token)}`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                latitude: position.coords.latitude,
+                longitude: position.coords.longitude,
+                accuracy: position.coords.accuracy,
+              }),
+            });
+            const data = await res.json();
+            if (!res.ok) {
+              throw new Error(data.error || "Failed to send location.");
+            }
+            showFeedback("Your location has been shared once. You may close this page.", "success-text");
+          } catch (err) {
+            setBusy(false);
+            showFeedback(err.message, "error-text");
+          }
+        },
+        (err) => {
+          setBusy(false);
+          if (err.code === err.PERMISSION_DENIED) {
+            showFeedback("Location permission was denied. Nothing was shared.", "error-text");
+          } else {
+            showFeedback("Could not read your GPS location. Please try again.", "error-text");
+          }
+        },
+        { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
+      );
+    });
+
+    declineBtn.addEventListener("click", async () => {
+      setBusy(true);
+      try {
+        await fetch(`/api/share/${encodeURIComponent(token)}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ declined: true }),
+        });
+        showFeedback("You declined this location request. Nothing was shared.", "meta");
+      } catch {
+        setBusy(false);
+        showFeedback("Could not submit your response.", "error-text");
+      }
+    });
+
+    loadRequest();
+  </script>
+</body>
+</html>

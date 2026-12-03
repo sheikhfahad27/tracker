@@ -1,0 +1,8 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "outputDirectory": "public",
+  "rewrites": [
+    { "source": "/", "destination": "/dashboard.html" },
+    { "source": "/share/:token", "destination": "/share.html" }
+  ]
+}

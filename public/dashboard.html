@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Consent Location Share — Dashboard</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <main class="container">
+    <header>
+      <h1>Location Share Requests</h1>
+      <p class="subtitle">
+        Create a transparent, one-time link to ask someone to share their GPS location with their explicit permission.
+      </p>
+    </header>
+
+    <section class="card">
+      <form id="create-form">
+        <label for="requesterName">Your Name (shown to the recipient)</label>
+        <input id="requesterName" name="requesterName" type="text" maxlength="60" placeholder="e.g. Ali" required />
+
+        <label for="purpose">Reason / Purpose (shown to the recipient)</label>
+        <input id="purpose" name="purpose" type="text" maxlength="140" placeholder="e.g. Delivery drop-off or meetup check-in" />
+
+        <button class="btn btn-primary" type="submit">Generate Consent Link</button>
+        <p id="form-error" class="error-text" hidden></p>
+      </form>
+    </section>
+
+    <section id="requests-list"></section>
+  </main>
+
+  <script>
+    const form = document.getElementById("create-form");
+    const formError = document.getElementById("form-error");
+    const listEl = document.getElementById("requests-list");
+
+    function formatTime(ts) {
+      return new Date(ts).toLocaleString();
+    }
+
+    function buildElement(tag, className, text) {
+      const el = document.createElement(tag);
+      if (className) el.className = className;
+      if (text !== undefined) el.textContent = text;
+      return el;
+    }
+
+    function renderRequests(items) {
+      listEl.innerHTML = "";
+      if (!items.length) {
+        const empty = buildElement("div", "card meta", "No active location requests yet. Generate a link above to begin.");
+        listEl.appendChild(empty);
+        return;
+      }
+
+      for (const item of items) {
+        const card = buildElement("article", "card");
+        const header = buildElement("div", "row between");
+        const title = buildElement("strong", "", `${item.requesterName} — ${item.purpose}`);
+        const badge = buildElement("span", `badge badge-${item.status}`, item.status);
+        header.append(title, badge);
+        card.appendChild(header);
+
+        const created = buildElement("p", "meta", `Created: ${formatTime(item.createdAt)} · Expires: ${formatTime(item.expiresAt)}`);
+        card.appendChild(created);
+
+        const shareUrl = `${window.location.origin}/share/${item.token}`;
+        const linkBox = buildElement("div", "link-box", shareUrl);
+        card.appendChild(linkBox);
+
+        const actions = buildElement("div", "row");
+        const copyBtn = buildElement("button", "btn btn-secondary", "Copy Link");
+        copyBtn.type = "button";
+        copyBtn.addEventListener("click", async () => {
+          await navigator.clipboard.writeText(shareUrl);
+          copyBtn.textContent = "Copied!";
+          setTimeout(() => (copyBtn.textContent = "Copy Link"), 1500);
+        });
+
+        const deleteBtn = buildElement("button", "btn btn-danger", "Revoke / Delete");
+        deleteBtn.type = "button";
+        deleteBtn.addEventListener("click", async () => {
+          await fetch(`/api/requests/${item.token}`, { method: "DELETE" });
+          refreshRequests();
+        });
+
+        actions.append(copyBtn, deleteBtn);
+
+        if (item.status === "shared" && item.location) {
+          const lat = Number(item.location.latitude);
+          const lng = Number(item.location.longitude);
+          const acc = item.location.accuracy;
+
+          const coords = buildElement(
+            "p",
+            "success-text",
+            `Shared at ${formatTime(item.location.sharedAt)}: ${lat.toFixed(6)}, ${lng.toFixed(6)}` +
+              (acc !== null ? ` (±${acc}m)` : "")
+          );
+          card.appendChild(coords);
+
+          const mapsLink = buildElement("a", "btn btn-primary", "Open in Google Maps");
+          mapsLink.href = `https://www.google.com/maps?q=${encodeURIComponent(`${lat},${lng}`)}`;
+          mapsLink.target = "_blank";
+          mapsLink.rel = "noopener noreferrer";
+          actions.appendChild(mapsLink);
+
+          const delta = 0.005;
+          const bbox = `${lng - delta},${lat - delta},${lng + delta},${lat + delta}`;
+          const mapFrame = buildElement("iframe", "map-frame");
+          mapFrame.title = "Shared location map preview";
+          mapFrame.loading = "lazy";
+          mapFrame.src = `https://www.openstreetmap.org/export/embed.html?bbox=${encodeURIComponent(bbox)}&layer=mapnik&marker=${encodeURIComponent(`${lat},${lng}`)}`;
+          card.appendChild(actions);
+          card.appendChild(mapFrame);
+        } else {
+          if (item.status === "declined") {
+            card.appendChild(buildElement("p", "error-text", "The recipient declined to share their location."));
+          }
+          card.appendChild(actions);
+        }
+
+        listEl.appendChild(card);
+      }
+    }
+
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      formError.hidden = true;
+
+      const requesterName = form.requesterName.value.trim();
+      const purpose = form.purpose.value.trim();
+
+      try {
+        const res = await fetch("/api/requests", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ requesterName, purpose }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(data.error || "Failed to create request.");
+        }
+        form.reset();
+        await refreshRequests();
+      } catch (err) {
+        formError.textContent = err.message;
+        formError.hidden = false;
+      }
+    });
+
+    let isFetching = false;
+    async function refreshRequests() {
+      if (isFetching) return;
+      isFetching = true;
+      try {
+        const res = await fetch("/api/requests", { cache: "no-store" });
+        const data = await res.json();
+        if (!res.ok) {
+          throw new Error(data.error || "Failed to load requests.");
+        }
+        renderRequests(data.requests || []);
+      } catch (err) {
+        listEl.innerHTML = "";
+        listEl.appendChild(buildElement("div", "card error-text", err.message));
+      } finally {
+        isFetching = false;
+      }
+    }
+
+    refreshRequests();
+    setInterval(refreshRequests, 3000);
+  </script>
+</body>
+</html>

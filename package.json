@@ -1,0 +1,12 @@
+{
+  "name": "consent-location-share",
+  "version": "1.0.0",
+  "description": "Consent-based location sharing web app using the browser Geolocation API.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}
