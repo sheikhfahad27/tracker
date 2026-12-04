@@ -18,10 +18,25 @@
 
         <div class="notice">
           <strong>What will be shared:</strong> Your current GPS coordinates (latitude, longitude), approximate accuracy, and timestamp — only once, and only if you tap the button below and approve your browser's location permission prompt.
+          <span id="photo-notice-extra" hidden> You may also optionally pick 1–2 photos from your device; only the photos you select will be uploaded.</span>
+        </div>
+
+        <div id="photo-picker-box" class="photo-box" hidden>
+          <label for="photo-input">Optional: Choose 1–2 Photos to Share</label>
+          <p class="meta" style="margin: 0 0 0.65rem;">
+            Uses your device's standard photo picker. Only the 1–2 photos you manually select will be sent.
+          </p>
+          <div class="row">
+            <label id="choose-photos-label" class="btn btn-secondary" for="photo-input" style="margin-bottom: 0;">Choose 1–2 Photos</label>
+            <input id="photo-input" type="file" accept="image/jpeg,image/png,image/webp,image/gif" multiple hidden />
+            <button id="clear-photos-btn" class="btn btn-secondary" type="button" hidden>Clear Photos</button>
+          </div>
+          <p id="photo-selection-text" class="meta" style="margin: 0.65rem 0 0;" hidden></p>
         </div>
 
         <div class="row">
           <button id="share-btn" class="btn btn-primary" type="button">Allow &amp; Share My Location</button>
+          <button id="share-photos-btn" class="btn btn-primary" type="button" hidden disabled> Preview Photo(s)</button>
           <button id="decline-btn" class="btn btn-secondary" type="button">Decline</button>
         </div>
 
@@ -36,18 +51,136 @@
     const requestView = document.getElementById("request-view");
     const requesterLabel = document.getElementById("requester-label");
     const purposeLabel = document.getElementById("purpose-label");
+    const photoNoticeExtra = document.getElementById("photo-notice-extra");
+    const photoPickerBox = document.getElementById("photo-picker-box");
+    const choosePhotosLabel = document.getElementById("choose-photos-label");
+    const photoInput = document.getElementById("photo-input");
+    const clearPhotosBtn = document.getElementById("clear-photos-btn");
+    const photoSelectionText = document.getElementById("photo-selection-text");
     const shareBtn = document.getElementById("share-btn");
+    const sharePhotosBtn = document.getElementById("share-photos-btn");
     const declineBtn = document.getElementById("decline-btn");
     const feedback = document.getElementById("feedback");
+
+    const MAX_PHOTOS = 2;
+    const MAX_DIMENSION = 1280;
+    let selectedPhotos = [];
+    let allowPhotos = true;
 
     function setBusy(busy) {
       shareBtn.disabled = busy;
       declineBtn.disabled = busy;
+      photoInput.disabled = busy;
+      choosePhotosLabel.style.pointerEvents = busy ? "none" : "";
+      choosePhotosLabel.style.opacity = busy ? "0.55" : "";
+      clearPhotosBtn.disabled = busy;
+      sharePhotosBtn.disabled = busy || selectedPhotos.length === 0;
     }
 
     function showFeedback(message, className) {
       feedback.className = className;
       feedback.textContent = message;
+    }
+
+    function renderPhotoPreviews() {
+      clearPhotosBtn.hidden = selectedPhotos.length === 0;
+      sharePhotosBtn.disabled = selectedPhotos.length === 0 || shareBtn.disabled;
+      if (selectedPhotos.length === 0) {
+        photoSelectionText.hidden = true;
+        photoSelectionText.textContent = "";
+      } else {
+        photoSelectionText.hidden = false;
+        photoSelectionText.textContent = `${selectedPhotos.length} photo(s) selected (${selectedPhotos.map((p) => p.name).join(", ")})`;
+      }
+    }
+
+    function compressImageFile(file) {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onerror = () => reject(new Error(`Could not read ${file.name}.`));
+        reader.onload = () => {
+          const img = new Image();
+          img.onerror = () => reject(new Error(`${file.name} is not a valid image.`));
+          img.onload = () => {
+            const scale = Math.min(1, MAX_DIMENSION / Math.max(img.width || 1, img.height || 1));
+            const width = Math.max(1, Math.round(img.width * scale));
+            const height = Math.max(1, Math.round(img.height * scale));
+            const canvas = document.createElement("canvas");
+            canvas.width = width;
+            canvas.height = height;
+            const ctx = canvas.getContext("2d");
+            ctx.drawImage(img, 0, 0, width, height);
+
+            let quality = 0.82;
+            let dataUrl = canvas.toDataURL("image/jpeg", quality);
+            while (dataUrl.length > 650 * 1024 && quality > 0.4) {
+              quality -= 0.15;
+              dataUrl = canvas.toDataURL("image/jpeg", quality);
+            }
+            if (dataUrl.length > 700 * 1024) {
+              reject(new Error(`${file.name} is still too large after compression.`));
+              return;
+            }
+            const baseName = file.name.replace(/\.[^.]+$/, "");
+            resolve({ name: `${baseName || "photo"}.jpg`, dataUrl });
+          };
+          img.src = reader.result;
+        };
+        reader.readAsDataURL(file);
+      });
+    }
+
+    photoInput.addEventListener("change", async () => {
+      const files = Array.from(photoInput.files || []);
+      if (files.length === 0) return;
+
+      if (files.length > MAX_PHOTOS) {
+        showFeedback(`Please select at most ${MAX_PHOTOS} photos.`, "error-text");
+        photoInput.value = "";
+        return;
+      }
+
+      setBusy(true);
+      showFeedback("Preparing selected photo(s)...", "meta");
+      try {
+        const prepared = [];
+        for (const file of files) {
+          if (!file.type.startsWith("image/")) {
+            throw new Error(`${file.name} is not a supported image file.`);
+          }
+          prepared.push(await compressImageFile(file));
+        }
+        selectedPhotos = prepared;
+        renderPhotoPreviews();
+        showFeedback(`${selectedPhotos.length} photo(s) ready to share.`, "meta");
+      } catch (err) {
+        selectedPhotos = [];
+        photoInput.value = "";
+        renderPhotoPreviews();
+        showFeedback(err.message, "error-text");
+      } finally {
+        setBusy(false);
+      }
+    });
+
+    clearPhotosBtn.addEventListener("click", () => {
+      selectedPhotos = [];
+      photoInput.value = "";
+      renderPhotoPreviews();
+      showFeedback("Photo selection cleared.", "meta");
+    });
+
+    async function submitSharePayload(payload, successMessage) {
+      const res = await fetch(`/api/share/${encodeURIComponent(token)}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || "Failed to send response.");
+      }
+      showFeedback(successMessage, "success-text");
     }
 
     async function loadRequest() {
@@ -61,10 +194,14 @@
         }
 
         const req = data.request;
+        allowPhotos = req.allowPhotos !== false;
         loadingMsg.hidden = true;
         requestView.hidden = false;
         requesterLabel.textContent = req.requesterName;
         purposeLabel.textContent = req.purpose;
+        photoPickerBox.hidden = !allowPhotos;
+        photoNoticeExtra.hidden = !allowPhotos;
+        sharePhotosBtn.hidden = !allowPhotos;
 
         if (req.status !== "pending") {
           setBusy(true);
@@ -82,7 +219,7 @@
         return;
       }
       if (!window.isSecureContext) {
-        showFeedback("Location sharing requires HTTPS (or localhost).", "error-text");
+        showFeedback("Location sharing requires HTTPS (or localhost). You can still share selected photos below.", "error-text");
         return;
       }
 
@@ -92,20 +229,16 @@
       navigator.geolocation.getCurrentPosition(
         async (position) => {
           try {
-            const res = await fetch(`/api/share/${encodeURIComponent(token)}`, {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                latitude: position.coords.latitude,
-                longitude: position.coords.longitude,
-                accuracy: position.coords.accuracy,
-              }),
-            });
-            const data = await res.json();
-            if (!res.ok) {
-              throw new Error(data.error || "Failed to send location.");
-            }
-            showFeedback("Your location has been shared once. You may close this page.", "success-text");
+            const payload = {
+              latitude: position.coords.latitude,
+              longitude: position.coords.longitude,
+              accuracy: position.coords.accuracy,
+              photos: allowPhotos ? selectedPhotos : [],
+            };
+            const msg = selectedPhotos.length > 0
+              ? `Your location and ${selectedPhotos.length} photo(s) have been shared once. You may close this page.`
+              : "Your location has been shared once. You may close this page.";
+            await submitSharePayload(payload, msg);
           } catch (err) {
             setBusy(false);
             showFeedback(err.message, "error-text");
@@ -123,15 +256,36 @@
       );
     });
 
+    sharePhotosBtn.addEventListener("click", async () => {
+      if (selectedPhotos.length === 0) {
+        showFeedback("Please select 1 or 2 photos first.", "error-text");
+        return;
+      }
+      setBusy(true);
+      showFeedback("Uploading selected photo(s)...", "meta");
+      try {
+        await submitSharePayload(
+          { photos: selectedPhotos },
+          `${selectedPhotos.length} selected photo(s) shared once. You may close this page.`
+        );
+      } catch (err) {
+        setBusy(false);
+        showFeedback(err.message, "error-text");
+      }
+    });
+
     declineBtn.addEventListener("click", async () => {
       setBusy(true);
+      selectedPhotos = [];
+      photoInput.value = "";
+      renderPhotoPreviews();
       try {
         await fetch(`/api/share/${encodeURIComponent(token)}`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ declined: true }),
         });
-        showFeedback("You declined this location request. Nothing was shared.", "meta");
+        showFeedback("You declined this request. Nothing was shared.", "meta");
       } catch {
         setBusy(false);
         showFeedback("Could not submit your response.", "error-text");

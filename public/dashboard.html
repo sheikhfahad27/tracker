@@ -23,6 +23,11 @@
         <label for="purpose">Reason / Purpose (shown to the recipient)</label>
         <input id="purpose" name="purpose" type="text" maxlength="140" placeholder="e.g. Delivery drop-off or meetup check-in" />
 
+        <label class="checkbox-row" for="allowPhotos">
+          <input id="allowPhotos" name="allowPhotos" type="checkbox" checked />
+          <span>Allow recipient to manually select &amp; share 1–2 photos</span>
+        </label>
+
         <button class="btn btn-primary" type="submit">Generate Consent Link</button>
         <p id="form-error" class="error-text" hidden></p>
       </form>
@@ -88,36 +93,64 @@
 
         actions.append(copyBtn, deleteBtn);
 
-        if (item.status === "shared" && item.location) {
-          const lat = Number(item.location.latitude);
-          const lng = Number(item.location.longitude);
-          const acc = item.location.accuracy;
+        if (item.status === "shared") {
+          const photos = Array.isArray(item.photos) ? item.photos : [];
 
-          const coords = buildElement(
-            "p",
-            "success-text",
-            `Shared at ${formatTime(item.location.sharedAt)}: ${lat.toFixed(6)}, ${lng.toFixed(6)}` +
-              (acc !== null ? ` (±${acc}m)` : "")
-          );
-          card.appendChild(coords);
+          if (item.location) {
+            const lat = Number(item.location.latitude);
+            const lng = Number(item.location.longitude);
+            const acc = item.location.accuracy;
 
-          const mapsLink = buildElement("a", "btn btn-primary", "Open in Google Maps");
-          mapsLink.href = `https://www.google.com/maps?q=${encodeURIComponent(`${lat},${lng}`)}`;
-          mapsLink.target = "_blank";
-          mapsLink.rel = "noopener noreferrer";
-          actions.appendChild(mapsLink);
+            const coords = buildElement(
+              "p",
+              "success-text",
+              `Shared at ${formatTime(item.location.sharedAt)}: ${lat.toFixed(6)}, ${lng.toFixed(6)}` +
+                (acc !== null ? ` (±${acc}m)` : "")
+            );
+            card.appendChild(coords);
 
-          const delta = 0.005;
-          const bbox = `${lng - delta},${lat - delta},${lng + delta},${lat + delta}`;
-          const mapFrame = buildElement("iframe", "map-frame");
-          mapFrame.title = "Shared location map preview";
-          mapFrame.loading = "lazy";
-          mapFrame.src = `https://www.openstreetmap.org/export/embed.html?bbox=${encodeURIComponent(bbox)}&layer=mapnik&marker=${encodeURIComponent(`${lat},${lng}`)}`;
-          card.appendChild(actions);
-          card.appendChild(mapFrame);
+            const mapsLink = buildElement("a", "btn btn-primary", "Open in Google Maps");
+            mapsLink.href = `https://www.google.com/maps?q=${encodeURIComponent(`${lat},${lng}`)}`;
+            mapsLink.target = "_blank";
+            mapsLink.rel = "noopener noreferrer";
+            actions.appendChild(mapsLink);
+
+            const delta = 0.005;
+            const bbox = `${lng - delta},${lat - delta},${lng + delta},${lat + delta}`;
+            const mapFrame = buildElement("iframe", "map-frame");
+            mapFrame.title = "Shared location map preview";
+            mapFrame.loading = "lazy";
+            mapFrame.src = `https://www.openstreetmap.org/export/embed.html?bbox=${encodeURIComponent(bbox)}&layer=mapnik&marker=${encodeURIComponent(`${lat},${lng}`)}`;
+            card.appendChild(actions);
+            card.appendChild(mapFrame);
+          } else {
+            card.appendChild(
+              buildElement("p", "success-text", `Shared at ${formatTime(item.respondedAt || item.createdAt)}`)
+            );
+            card.appendChild(actions);
+          }
+
+          if (photos.length > 0) {
+            const photoLabel = buildElement("p", "meta", `Shared Photo(s) (${photos.length}):`);
+            photoLabel.style.marginTop = "0.85rem";
+            const grid = buildElement("div", "photo-grid");
+            for (const photo of photos) {
+              const thumb = buildElement("div", "photo-thumb");
+              const img = document.createElement("img");
+              img.src = photo.dataUrl;
+              img.alt = photo.name || "Shared photo";
+
+              const downloadLink = buildElement("a", "meta", `Download ${photo.name || "photo.jpg"}`);
+              downloadLink.href = photo.dataUrl;
+              downloadLink.download = photo.name || "photo.jpg";
+              thumb.append(img, downloadLink);
+              grid.appendChild(thumb);
+            }
+            card.append(photoLabel, grid);
+          }
         } else {
           if (item.status === "declined") {
-            card.appendChild(buildElement("p", "error-text", "The recipient declined to share their location."));
+            card.appendChild(buildElement("p", "error-text", "The recipient declined this request."));
           }
           card.appendChild(actions);
         }
@@ -132,18 +165,21 @@
 
       const requesterName = form.requesterName.value.trim();
       const purpose = form.purpose.value.trim();
+      const allowPhotos = form.allowPhotos.checked;
 
       try {
         const res = await fetch("/api/requests", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ requesterName, purpose }),
+          body: JSON.stringify({ requesterName, purpose, allowPhotos }),
         });
         const data = await res.json();
         if (!res.ok) {
           throw new Error(data.error || "Failed to create request.");
         }
         form.reset();
+        form.allowPhotos.checked = true;
+        lastSnapshot = "";
         await refreshRequests();
       } catch (err) {
         formError.textContent = err.message;
@@ -152,6 +188,7 @@
     });
 
     let isFetching = false;
+    let lastSnapshot = "";
     async function refreshRequests() {
       if (isFetching) return;
       isFetching = true;
@@ -161,8 +198,14 @@
         if (!res.ok) {
           throw new Error(data.error || "Failed to load requests.");
         }
-        renderRequests(data.requests || []);
+        const items = data.requests || [];
+        const snapshot = JSON.stringify(items);
+        if (snapshot !== lastSnapshot) {
+          lastSnapshot = snapshot;
+          renderRequests(items);
+        }
       } catch (err) {
+        lastSnapshot = "";
         listEl.innerHTML = "";
         listEl.appendChild(buildElement("div", "card error-text", err.message));
       } finally {
