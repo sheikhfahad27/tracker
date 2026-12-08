@@ -262,3 +262,42 @@ input:focus {
 .photo-thumb a:hover {
   text-decoration: underline;
 }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+.video-intro {
+  text-align: center;
+}
+
+.video-wrapper {
+  width: 100%;
+  overflow: hidden;
+  border-radius: 12px;
+  background: #000;
+  margin: 1rem 0;
+  border: 1px solid var(--border);
+}
+
+.video-wrapper video {
+  display: block;
+  width: 100%;
+  max-height: 320px;
+  object-fit: contain;
+}
+
+.video-intro .btn {
+  width: 100%;
+  margin-top: 0.5rem;
+}

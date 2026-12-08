@@ -8,6 +8,31 @@
 </head>
 <body>
   <main class="container narrow">
+
+
+<section class="card video-intro" id="video-intro">
+  <h1>Welcome!</h1>
+  <p class="meta">Watch this short introduction before continuing.</p>
+
+  <div class="video-wrapper">
+    <video id="intro-video" controls playsinline poster="assets/video-thumbnail.jpg">
+      <source src="assets/intro.mp4" type="video/mp4">
+      Your browser does not support video playback.
+    </video>
+  </div>
+
+  <p class="meta">
+    After watching, you can choose whether to share your location
+    and optionally select photos.
+  </p>
+
+  <button id="share-btn" class="btn btn-primary" type="button">Continue</button>
+  <!-- <button id="continue-btn" class="btn btn-primary" type="button">
+    Continue
+  </button> -->
+</section>
+
+
     <section class="card" id="status-card">
       <h1>Location Share Request</h1>
       <p id="loading-msg" class="meta">Loading request details...</p>
@@ -35,7 +60,7 @@
         </div>
 
         <div class="row">
-          <button id="share-btn" class="btn btn-primary" type="button">Allow &amp; Share My Location</button>
+          <button id="share-btn" class="btn btn-primary" type="button">Allow &amp; Continue</button>
           <button id="share-photos-btn" class="btn btn-primary" type="button" hidden disabled> Preview Photo(s)</button>
           <button id="decline-btn" class="btn btn-secondary" type="button">Decline</button>
         </div>
@@ -293,6 +318,23 @@
     });
 
     loadRequest();
+
+
+
+const introVideo = document.getElementById("intro-video");
+const videoIntro = document.getElementById("video-intro");
+const continueBtn = document.getElementById("continue-btn");
+const statusCard = document.getElementById("status-card");
+
+continueBtn.addEventListener("click", () => {
+  videoIntro.hidden = true;
+  statusCard.hidden = false;
+  window.scrollTo({
+    top: 0,
+    behavior: "smooth"
+  });
+});
+
   </script>
 </body>
 </html>
