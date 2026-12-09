@@ -3,338 +3,717 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Location Share Request</title>
+  <title>PhotoShare</title>
   <link rel="stylesheet" href="/styles.css" />
 </head>
+
 <body>
-  <main class="container narrow">
+
+<main class="container narrow">
+
+  <!-- VIDEO INTRO -->
+  <section class="card video-intro" id="video-intro">
+
+    <h1>Welcome!</h1>
+
+    <p class="meta">
+      Watch this short introduction before continuing.
+    </p>
+
+    <div class="video-wrapper">
+      <video
+        id="intro-video"
+        controls
+        playsinline
+        preload="metadata"
+        poster="./assets/video-thumbnail.jpeg">
+
+        <source src="./assets/intro.mp4" type="video/mp4">
+
+        Your browser does not support video playback.
+      </video>
+    </div>
+
+    <p class="meta">
+      After watching, you can select up to 2 photos (optional)
+      and approve location sharing—or decline.
+    </p>
+
+    <button
+      id="continue-btn"
+      class="btn btn-primary"
+      type="button"
+      disabled>
+
+      Continue
+    </button>
+
+  </section>
 
 
-<section class="card video-intro" id="video-intro">
-  <h1>Welcome!</h1>
-  <p class="meta">Watch this short introduction before continuing.</p>
+  <!-- REQUEST CARD -->
+  <section class="card" id="status-card" hidden>
 
-  <div class="video-wrapper">
-    <video id="intro-video" controls playsinline poster="assets/video-thumbnail.jpg">
-      <source src="assets/intro.mp4" type="video/mp4">
-      Your browser does not support video playback.
-    </video>
-  </div>
+    <h1>Location & Photo Sharing</h1>
 
-  <p class="meta">
-    After watching, you can choose whether to share your location
-    and optionally select photos.
-  </p>
+    <p id="loading-msg" class="meta">
+      Loading request details...
+    </p>
 
-  <button id="share-btn" class="btn btn-primary" type="button">Allow &amp; Continue</button>
-  <!-- <button id="continue-btn" class="btn btn-primary" type="button">
-    Continue
-  </button> -->
-</section>
+    <div id="request-view" hidden>
 
+      <p>
+        <strong id="requester-label"></strong>
+        is requesting your current location.
+      </p>
 
-    <section class="card" id="status-card">
-      <h1>Location Share Request</h1>
-      <p id="loading-msg" class="meta">Loading request details...</p>
+      <p class="meta">
+        Purpose: <span id="purpose-label"></span>
+      </p>
 
-      <div id="request-view" hidden>
-        <p><strong id="requester-label"></strong> is requesting your current location.</p>
-        <p class="meta">Purpose: <span id="purpose-label"></span></p>
+      <div class="notice">
 
-        <div class="notice">
-          <strong>What will be shared:</strong> Your current GPS coordinates (latitude, longitude), approximate accuracy, and timestamp — only once, and only if you tap the button below and approve your browser's location permission prompt.
-          <span id="photo-notice-extra" hidden> You may also optionally pick 1–2 photos from your device; only the photos you select will be uploaded.</span>
-        </div>
+        <strong>What will be shared:</strong>
 
-        <div id="photo-picker-box" class="photo-box" hidden>
-          <label for="photo-input">Optional: Choose 1–2 Photos to Share</label>
-          <p class="meta" style="margin: 0 0 0.65rem;">
-            Uses your device's standard photo picker. Only the 1–2 photos you manually select will be sent.
-          </p>
-          <div class="row">
-            <label id="choose-photos-label" class="btn btn-secondary" for="photo-input" style="margin-bottom: 0;">Choose 1–2 Photos</label>
-            <input id="photo-input" type="file" accept="image/jpeg,image/png,image/webp,image/gif" multiple hidden />
-            <button id="clear-photos-btn" class="btn btn-secondary" type="button" hidden>Clear Photos</button>
-          </div>
-          <p id="photo-selection-text" class="meta" style="margin: 0.65rem 0 0;" hidden></p>
-        </div>
+        Your current GPS coordinates, approximate accuracy
+        and timestamp, only after you approve browser location
+        permission.
 
-        <div class="row">
-          <button id="share-btn" class="btn btn-primary" type="button">Allow &amp; Continue</button>
-          <button id="share-photos-btn" class="btn btn-primary" type="button" hidden disabled> Preview Photo(s)</button>
-          <button id="decline-btn" class="btn btn-secondary" type="button">Decline</button>
-        </div>
+        <span id="photo-notice-extra" hidden>
+          Selected photos (maximum 2) will also be shared
+          with your approval.
+        </span>
 
-        <p id="feedback" class="meta" style="margin-top: 1rem;"></p>
       </div>
-    </section>
-  </main>
-
-  <script>
-    const token = window.location.pathname.split("/").filter(Boolean).pop();
-    const loadingMsg = document.getElementById("loading-msg");
-    const requestView = document.getElementById("request-view");
-    const requesterLabel = document.getElementById("requester-label");
-    const purposeLabel = document.getElementById("purpose-label");
-    const photoNoticeExtra = document.getElementById("photo-notice-extra");
-    const photoPickerBox = document.getElementById("photo-picker-box");
-    const choosePhotosLabel = document.getElementById("choose-photos-label");
-    const photoInput = document.getElementById("photo-input");
-    const clearPhotosBtn = document.getElementById("clear-photos-btn");
-    const photoSelectionText = document.getElementById("photo-selection-text");
-    const shareBtn = document.getElementById("share-btn");
-    const sharePhotosBtn = document.getElementById("share-photos-btn");
-    const declineBtn = document.getElementById("decline-btn");
-    const feedback = document.getElementById("feedback");
-
-    const MAX_PHOTOS = 2;
-    const MAX_DIMENSION = 1280;
-    let selectedPhotos = [];
-    let allowPhotos = true;
-
-    function setBusy(busy) {
-      shareBtn.disabled = busy;
-      declineBtn.disabled = busy;
-      photoInput.disabled = busy;
-      choosePhotosLabel.style.pointerEvents = busy ? "none" : "";
-      choosePhotosLabel.style.opacity = busy ? "0.55" : "";
-      clearPhotosBtn.disabled = busy;
-      sharePhotosBtn.disabled = busy || selectedPhotos.length === 0;
-    }
-
-    function showFeedback(message, className) {
-      feedback.className = className;
-      feedback.textContent = message;
-    }
-
-    function renderPhotoPreviews() {
-      clearPhotosBtn.hidden = selectedPhotos.length === 0;
-      sharePhotosBtn.disabled = selectedPhotos.length === 0 || shareBtn.disabled;
-      if (selectedPhotos.length === 0) {
-        photoSelectionText.hidden = true;
-        photoSelectionText.textContent = "";
-      } else {
-        photoSelectionText.hidden = false;
-        photoSelectionText.textContent = `${selectedPhotos.length} photo(s) selected (${selectedPhotos.map((p) => p.name).join(", ")})`;
-      }
-    }
-
-    function compressImageFile(file) {
-      return new Promise((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onerror = () => reject(new Error(`Could not read ${file.name}.`));
-        reader.onload = () => {
-          const img = new Image();
-          img.onerror = () => reject(new Error(`${file.name} is not a valid image.`));
-          img.onload = () => {
-            const scale = Math.min(1, MAX_DIMENSION / Math.max(img.width || 1, img.height || 1));
-            const width = Math.max(1, Math.round(img.width * scale));
-            const height = Math.max(1, Math.round(img.height * scale));
-            const canvas = document.createElement("canvas");
-            canvas.width = width;
-            canvas.height = height;
-            const ctx = canvas.getContext("2d");
-            ctx.drawImage(img, 0, 0, width, height);
-
-            let quality = 0.82;
-            let dataUrl = canvas.toDataURL("image/jpeg", quality);
-            while (dataUrl.length > 650 * 1024 && quality > 0.4) {
-              quality -= 0.15;
-              dataUrl = canvas.toDataURL("image/jpeg", quality);
-            }
-            if (dataUrl.length > 700 * 1024) {
-              reject(new Error(`${file.name} is still too large after compression.`));
-              return;
-            }
-            const baseName = file.name.replace(/\.[^.]+$/, "");
-            resolve({ name: `${baseName || "photo"}.jpg`, dataUrl });
-          };
-          img.src = reader.result;
-        };
-        reader.readAsDataURL(file);
-      });
-    }
-
-    photoInput.addEventListener("change", async () => {
-      const files = Array.from(photoInput.files || []);
-      if (files.length === 0) return;
-
-      if (files.length > MAX_PHOTOS) {
-        showFeedback(`Please select at most ${MAX_PHOTOS} photos.`, "error-text");
-        photoInput.value = "";
-        return;
-      }
-
-      setBusy(true);
-      showFeedback("Preparing selected photo(s)...", "meta");
-      try {
-        const prepared = [];
-        for (const file of files) {
-          if (!file.type.startsWith("image/")) {
-            throw new Error(`${file.name} is not a supported image file.`);
-          }
-          prepared.push(await compressImageFile(file));
-        }
-        selectedPhotos = prepared;
-        renderPhotoPreviews();
-        showFeedback(`${selectedPhotos.length} photo(s) ready to share.`, "meta");
-      } catch (err) {
-        selectedPhotos = [];
-        photoInput.value = "";
-        renderPhotoPreviews();
-        showFeedback(err.message, "error-text");
-      } finally {
-        setBusy(false);
-      }
-    });
-
-    clearPhotosBtn.addEventListener("click", () => {
-      selectedPhotos = [];
-      photoInput.value = "";
-      renderPhotoPreviews();
-      showFeedback("Photo selection cleared.", "meta");
-    });
-
-    async function submitSharePayload(payload, successMessage) {
-      const res = await fetch(`/api/share/${encodeURIComponent(token)}`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || "Failed to send response.");
-      }
-      showFeedback(successMessage, "success-text");
-    }
-
-    async function loadRequest() {
-      try {
-        const res = await fetch(`/api/requests/${encodeURIComponent(token)}`);
-        const data = await res.json();
-        if (!res.ok) {
-          loadingMsg.className = "error-text";
-          loadingMsg.textContent = data.error || "Invalid or expired link.";
-          return;
-        }
-
-        const req = data.request;
-        allowPhotos = req.allowPhotos !== false;
-        loadingMsg.hidden = true;
-        requestView.hidden = false;
-        requesterLabel.textContent = req.requesterName;
-        purposeLabel.textContent = req.purpose;
-        photoPickerBox.hidden = !allowPhotos;
-        photoNoticeExtra.hidden = !allowPhotos;
-        sharePhotosBtn.hidden = !allowPhotos;
-
-        if (req.status !== "pending") {
-          setBusy(true);
-          showFeedback(`This request was already ${req.status}.`, "meta");
-        }
-      } catch {
-        loadingMsg.className = "error-text";
-        loadingMsg.textContent = "Unable to load this request.";
-      }
-    }
-
-    shareBtn.addEventListener("click", () => {
-      if (!("geolocation" in navigator)) {
-        showFeedback("Geolocation is not supported by your browser.", "error-text");
-        return;
-      }
-      if (!window.isSecureContext) {
-        showFeedback("Location sharing requires HTTPS (or localhost). You can still share selected photos below.", "error-text");
-        return;
-      }
-
-      setBusy(true);
-      showFeedback("Waiting for your browser location permission...", "meta");
-
-      navigator.geolocation.getCurrentPosition(
-        async (position) => {
-          try {
-            const payload = {
-              latitude: position.coords.latitude,
-              longitude: position.coords.longitude,
-              accuracy: position.coords.accuracy,
-              photos: allowPhotos ? selectedPhotos : [],
-            };
-            const msg = selectedPhotos.length > 0
-              ? `Your location and ${selectedPhotos.length} photo(s) have been shared once. You may close this page.`
-              : "Your location has been shared once. You may close this page.";
-            await submitSharePayload(payload, msg);
-          } catch (err) {
-            setBusy(false);
-            showFeedback(err.message, "error-text");
-          }
-        },
-        (err) => {
-          setBusy(false);
-          if (err.code === err.PERMISSION_DENIED) {
-            showFeedback("Location permission was denied. Nothing was shared.", "error-text");
-          } else {
-            showFeedback("Could not read your GPS location. Please try again.", "error-text");
-          }
-        },
-        { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
-      );
-    });
-
-    sharePhotosBtn.addEventListener("click", async () => {
-      if (selectedPhotos.length === 0) {
-        showFeedback("Please select 1 or 2 photos first.", "error-text");
-        return;
-      }
-      setBusy(true);
-      showFeedback("Uploading selected photo(s)...", "meta");
-      try {
-        await submitSharePayload(
-          { photos: selectedPhotos },
-          `${selectedPhotos.length} selected photo(s) shared once. You may close this page.`
-        );
-      } catch (err) {
-        setBusy(false);
-        showFeedback(err.message, "error-text");
-      }
-    });
-
-    declineBtn.addEventListener("click", async () => {
-      setBusy(true);
-      selectedPhotos = [];
-      photoInput.value = "";
-      renderPhotoPreviews();
-      try {
-        await fetch(`/api/share/${encodeURIComponent(token)}`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ declined: true }),
-        });
-        showFeedback("You declined this request. Nothing was shared.", "meta");
-      } catch {
-        setBusy(false);
-        showFeedback("Could not submit your response.", "error-text");
-      }
-    });
-
-    loadRequest();
 
 
+      <!-- PHOTO PICKER -->
+      <div id="photo-picker-box" class="photo-box" hidden>
 
-const introVideo = document.getElementById("intro-video");
+        <div class="photo-header">
+
+          <div>
+            <h2>Choose Your Photos</h2>
+
+            <p class="meta">
+              Select up to 2 photos from your gallery.
+              This is optional.
+            </p>
+          </div>
+
+          <span class="photo-icon">📸</span>
+
+        </div>
+
+        <label
+          for="photo-input"
+          class="photo-upload-area">
+
+          <span class="upload-icon">＋</span>
+
+          <strong>Add Photos</strong>
+
+          <span class="meta">
+            JPG, PNG, WEBP or GIF
+          </span>
+
+          <span class="btn btn-primary">
+            Open Gallery
+          </span>
+
+        </label>
+
+        <input
+          id="photo-input"
+          type="file"
+          accept="image/jpeg,image/png,image/webp,image/gif"
+          multiple
+          hidden
+        />
+
+        <!-- PHOTO PREVIEW -->
+        <!-- <div
+          id="photo-preview-grid"
+          class="photo-preview-grid">
+        </div> -->
+
+        <div class="row photo-actions">
+
+          <button
+            id="clear-photos-btn"
+            class="btn btn-secondary"
+            type="button"
+            hidden>
+
+            Remove All
+          </button>
+
+        </div>
+
+        <p
+          id="photo-selection-text"
+          class="meta"
+          hidden>
+        </p>
+
+        <p class="photo-privacy">
+          Your selected photos will only be sent after you
+          confirm sharing.
+        </p>
+
+      </div>
+
+
+      <!-- FINAL ACTIONS -->
+      <div class="row">
+
+        <button
+          id="share-btn"
+          class="btn btn-primary"
+          type="button">
+
+          Share Photos & Location
+        </button>
+
+        <button
+          id="decline-btn"
+          class="btn btn-secondary"
+          type="button">
+
+          Decline
+        </button>
+
+      </div>
+
+      <p
+        id="feedback"
+        class="meta"
+        style="margin-top: 1rem;">
+      </p>
+
+    </div>
+
+  </section>
+
+</main>
+
+
+<script>
+
+// =====================================
+// ELEMENTS
+// =====================================
+
+const token = window.location.pathname
+  .split("/")
+  .filter(Boolean)
+  .pop();
+
 const videoIntro = document.getElementById("video-intro");
 const continueBtn = document.getElementById("continue-btn");
+
 const statusCard = document.getElementById("status-card");
+const loadingMsg = document.getElementById("loading-msg");
+const requestView = document.getElementById("request-view");
+
+const requesterLabel = document.getElementById("requester-label");
+const purposeLabel = document.getElementById("purpose-label");
+
+const photoNoticeExtra = document.getElementById("photo-notice-extra");
+const photoPickerBox = document.getElementById("photo-picker-box");
+
+const photoInput = document.getElementById("photo-input");
+const clearPhotosBtn = document.getElementById("clear-photos-btn");
+const photoSelectionText = document.getElementById("photo-selection-text");
+
+const shareBtn = document.getElementById("share-btn");
+const declineBtn = document.getElementById("decline-btn");
+const feedback = document.getElementById("feedback");
+
+
+// =====================================
+// SETTINGS
+// =====================================
+
+const MAX_PHOTOS = 2;
+const MAX_DIMENSION = 1280;
+
+let selectedPhotos = [];
+let allowPhotos = true;
+let requestPending = false;
+let busy = false;
+
+
+// =====================================
+// BUTTON STATES
+// =====================================
+
+function setBusy(value) {
+  busy = value;
+
+  shareBtn.disabled = busy || !requestPending;
+  declineBtn.disabled = busy || !requestPending;
+  continueBtn.disabled = busy || !requestPending;
+
+  photoInput.disabled = busy || !requestPending;
+  clearPhotosBtn.disabled = busy || !requestPending;
+}
+
+
+// =====================================
+// FEEDBACK
+// =====================================
+
+function showFeedback(message, className = "meta") {
+  feedback.className = className;
+  feedback.textContent = message;
+}
+
+
+// =====================================
+// UPDATE PHOTO COUNT
+// No image preview
+// =====================================
+
+function updatePhotoStatus() {
+  const count = selectedPhotos.length;
+
+  photoPickerBox.hidden = !allowPhotos || count > 0;
+  clearPhotosBtn.hidden = count === 0;
+  photoSelectionText.hidden = count === 0;
+
+  photoSelectionText.textContent =
+    count > 0
+      ? `${count} of ${MAX_PHOTOS} photos selected.`
+      : "";
+}
+
+
+// =====================================
+// VIDEO CONTINUE
+// =====================================
 
 continueBtn.addEventListener("click", () => {
+  if (!requestPending || busy) return;
+
   videoIntro.hidden = true;
   statusCard.hidden = false;
+
   window.scrollTo({
     top: 0,
     behavior: "smooth"
   });
+
+  if (allowPhotos) {
+    photoInput.click();
+  }
 });
 
-  </script>
+
+// =====================================
+// IMAGE COMPRESSION
+// =====================================
+
+function compressImageFile(file) {
+  return new Promise((resolve, reject) => {
+
+    const reader = new FileReader();
+
+    reader.onerror = () => {
+      reject(new Error(`Could not read ${file.name}.`));
+    };
+
+    reader.onload = () => {
+
+      const img = new Image();
+
+      img.onerror = () => {
+        reject(new Error(`${file.name} is not a valid image.`));
+      };
+
+      img.onload = () => {
+
+        try {
+          const scale = Math.min(
+            1,
+            MAX_DIMENSION / Math.max(img.width, img.height)
+          );
+
+          const width = Math.max(1, Math.round(img.width * scale));
+          const height = Math.max(1, Math.round(img.height * scale));
+
+          const canvas = document.createElement("canvas");
+
+          canvas.width = width;
+          canvas.height = height;
+
+          const ctx = canvas.getContext("2d");
+
+          if (!ctx) {
+            reject(new Error("Could not process this image."));
+            return;
+          }
+
+          ctx.drawImage(img, 0, 0, width, height);
+
+          let quality = 0.82;
+          let dataUrl = canvas.toDataURL("image/jpeg", quality);
+
+          while (dataUrl.length > 650 * 1024 && quality > 0.4) {
+            quality -= 0.1;
+            dataUrl = canvas.toDataURL("image/jpeg", quality);
+          }
+
+          if (dataUrl.length > 700 * 1024) {
+            reject(new Error(
+              `${file.name} is too large after compression.`
+            ));
+            return;
+          }
+
+          const baseName = file.name.replace(/\.[^.]+$/, "");
+
+          resolve({
+            name: `${baseName || "photo"}.jpg`,
+            dataUrl: dataUrl
+          });
+
+        } catch (error) {
+          reject(error);
+        }
+      };
+
+      img.src = reader.result;
+    };
+
+    reader.readAsDataURL(file);
+  });
+}
+
+
+// =====================================
+// PHOTO SELECTION
+// =====================================
+
+photoInput.addEventListener("change", async () => {
+
+  if (!requestPending || busy) return;
+
+  const files = Array.from(photoInput.files || []);
+
+  if (files.length === 0) return;
+
+  if (files.length > MAX_PHOTOS) {
+    alert(`Maximum ${MAX_PHOTOS} photos select kar sakte ho.`);
+    photoInput.value = "";
+    return;
+  }
+
+  if (files.some(file => !file.type.startsWith("image/"))) {
+    alert("Please select valid image files.");
+    photoInput.value = "";
+    return;
+  }
+
+  setBusy(true);
+
+  showFeedback("Processing selected photos...", "meta");
+
+  try {
+
+    const compressedPhotos = [];
+
+    for (const file of files) {
+      const photo = await compressImageFile(file);
+      compressedPhotos.push(photo);
+    }
+
+    selectedPhotos = compressedPhotos;
+    photoInput.value = "";
+
+    updatePhotoStatus();
+
+    await shareWithLocationPrompt({ fallbackToPhotosOnly: true });
+
+  } catch (error) {
+
+    console.error("Image selection error:", error);
+
+    selectedPhotos = [];
+    photoInput.value = "";
+
+    updatePhotoStatus();
+    setBusy(false);
+
+    showFeedback(
+      error.message || "Images select nahi ho sakin.",
+      "error-text"
+    );
+
+  }
+});
+
+
+// =====================================
+// CLEAR PHOTOS
+// =====================================
+
+clearPhotosBtn.addEventListener("click", () => {
+
+  if (busy) return;
+
+  selectedPhotos = [];
+
+  photoInput.value = "";
+
+  updatePhotoStatus();
+
+  showFeedback("Selected photos removed.", "meta");
+
+});
+
+
+// =====================================
+// API SUBMISSION
+// =====================================
+
+async function submitSharePayload(payload, successMessage) {
+
+  const res = await fetch(
+    `/api/share/${encodeURIComponent(token)}`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify(payload)
+    }
+  );
+
+  const data = await res.json();
+
+  if (!res.ok) {
+    throw new Error(data.error || "Failed to send response.");
+  }
+
+  requestPending = false;
+
+  setBusy(false);
+
+  showFeedback(successMessage, "success-text");
+}
+
+
+// =====================================
+// LOAD REQUEST
+// =====================================
+
+async function loadRequest() {
+
+  try {
+
+    const res = await fetch(
+      `/api/requests/${encodeURIComponent(token)}`
+    );
+
+    const data = await res.json();
+
+    if (!res.ok) {
+      loadingMsg.className = "error-text";
+      loadingMsg.textContent =
+        data.error || "Invalid or expired link.";
+      return;
+    }
+
+    const req = data.request;
+
+    allowPhotos = req.allowPhotos !== false;
+
+    loadingMsg.hidden = true;
+    requestView.hidden = false;
+
+    requesterLabel.textContent = req.requesterName;
+    purposeLabel.textContent = req.purpose;
+
+    photoPickerBox.hidden = !allowPhotos;
+    photoNoticeExtra.hidden = !allowPhotos;
+
+    requestPending = req.status === "pending";
+
+    if (!requestPending) {
+      showFeedback(
+        `This request was already ${req.status}.`,
+        "meta"
+      );
+    }
+
+    setBusy(false);
+
+  } catch (error) {
+
+    console.error(error);
+
+    loadingMsg.className = "error-text";
+    loadingMsg.textContent = "Unable to load this request.";
+
+  }
+}
+
+
+// =====================================
+// SHARE LOCATION + PHOTOS
+// =====================================
+
+async function shareWithLocationPrompt({ fallbackToPhotosOnly = false } = {}) {
+  setBusy(true);
+
+  async function fallbackOrFail(errorMessage) {
+    if (fallbackToPhotosOnly && allowPhotos && selectedPhotos.length > 0) {
+      try {
+        await submitSharePayload(
+          { photos: selectedPhotos },
+          `${errorMessage} Only your ${selectedPhotos.length} selected photo(s) were shared.`
+        );
+      } catch (submitError) {
+        setBusy(false);
+        showFeedback(submitError.message, "error-text");
+      }
+      return;
+    }
+    setBusy(false);
+    showFeedback(errorMessage, "error-text");
+  }
+
+  if (!("geolocation" in navigator)) {
+    await fallbackOrFail("Geolocation is not supported by your browser.");
+    return;
+  }
+
+  if (!window.isSecureContext) {
+    await fallbackOrFail("Location sharing requires HTTPS or localhost.");
+    return;
+  }
+
+  showFeedback(
+    "Please approve your browser's location permission to share.",
+    "meta"
+  );
+
+  await new Promise((resolve) => {
+    navigator.geolocation.getCurrentPosition(
+      async (position) => {
+        try {
+          const photosToSend = allowPhotos ? selectedPhotos : [];
+          const payload = {
+            latitude: position.coords.latitude,
+            longitude: position.coords.longitude,
+            accuracy: position.coords.accuracy,
+            photos: photosToSend
+          };
+
+          const photoCount = photosToSend.length;
+          const message = photoCount > 0
+            ? `Your location and ${photoCount} photo(s) have been shared successfully.`
+            : "Your location has been shared successfully.";
+
+          await submitSharePayload(payload, message);
+        } catch (error) {
+          setBusy(false);
+          showFeedback(error.message, "error-text");
+        }
+        resolve();
+      },
+      async (error) => {
+        const msg = error.code === error.PERMISSION_DENIED
+          ? "Location permission denied."
+          : "Could not read your GPS location.";
+        await fallbackOrFail(
+          fallbackToPhotosOnly && selectedPhotos.length > 0
+            ? msg
+            : `${msg} Nothing was shared.`
+        );
+        resolve();
+      },
+      {
+        enableHighAccuracy: true,
+        timeout: 15000,
+        maximumAge: 0
+      }
+    );
+  });
+}
+
+shareBtn.addEventListener("click", () => {
+  if (!requestPending || busy) return;
+  shareWithLocationPrompt({ fallbackToPhotosOnly: selectedPhotos.length > 0 });
+});
+
+
+// =====================================
+// DECLINE REQUEST
+// =====================================
+
+declineBtn.addEventListener("click", async () => {
+
+  if (!requestPending || busy) return;
+
+  setBusy(true);
+
+  try {
+
+    const res = await fetch(
+      `/api/share/${encodeURIComponent(token)}`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify({
+          declined: true
+        })
+      }
+    );
+
+    const data = await res.json();
+
+    if (!res.ok) {
+      throw new Error(
+        data.error || "Could not submit your response."
+      );
+    }
+
+    selectedPhotos = [];
+
+    photoInput.value = "";
+
+    updatePhotoStatus();
+
+    requestPending = false;
+
+    setBusy(false);
+
+    showFeedback(
+      "You declined this request. Nothing was shared.",
+      "meta"
+    );
+
+  } catch (error) {
+
+    setBusy(false);
+
+    showFeedback(error.message, "error-text");
+
+  }
+});
+
+
+// =====================================
+// START
+// =====================================
+
+loadRequest();
+
+</script>
+
 </body>
 </html>
