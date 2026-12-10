@@ -134,6 +134,10 @@ input:focus {
   align-items: center;
 }
 
+.hidde{
+      background-color: #1e293b;
+}
+
 .between {
   justify-content: space-between;
 }
